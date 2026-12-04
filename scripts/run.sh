@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 실행 한 번: 확인 → 이미지 확인(짓지 않는다 — scripts/build.sh) → 워밍업 → 상태 초기화 → 부하 → 가라앉기 → DB 상태 내보내기 → 분석.
+# 실행 한 번: 확인 → 이미지 확인(짓지 않는다 — scripts/build.sh) → 워밍업 → 상태 초기화 → 부하 → 가라앉기 → DB 상태 내보내기 → 이미지 재확인(짓지 않는다) → 분석.
 #   scripts/run.sh <시나리오> <반복 번호>
 #   시나리오: calibration | duplicate (task 01) · false-timeout | slow-layer | split-timeout | cal-false-timeout | cal-sampler (task 02)
 #             · retry-mix | retry-outage-burst | retry-budget | cal-retry-first | cal-retry-second | cal-retry-outage | cal-retry-burst (task 03)

@@ -56,10 +56,11 @@ fi
 DOCKER=("${ON_SERVICES[@]}" docker)
 COMPOSE_LOCAL=(docker compose -f compose.yaml -p communication-reliability-lab)
 
-# 코드 해시 — 이미지에 들어가는 파일(빌드 입력)만으로 센다: Dockerfile, .dockerignore(있으면 — 문맥에서 무엇을 뺄지 정한다)와,
-# Dockerfile이 빌드 문맥에서 COPY 하는 원본(--from 없는 COPY의 마지막 인자 앞 모두) 아래의 파일 가운데 .dockerignore의 **/build 에 걸리지
-# 않는 것. docs/·runs/·scripts/·load/·compose.yaml은 들지 않는다(이미지에 들어가지 않는다 — 바뀌어도 다시 짓지 않는다. compose.yaml의
-# build: 절을 바꾸면 FORCE=yes scripts/build.sh). git을 쓰지 않는다 — git이 없는 서버 사본(scripts/servers-sync.sh)에서도 같은 값이게.
+# 코드 해시 — 이미지에 들어가는 파일(빌드 입력)만으로 센다: Dockerfile, .dockerignore(문맥에서 무엇을 뺄지 정한다)와,
+# Dockerfile이 빌드 문맥에서 COPY 하는 원본(--from 없는 COPY의 마지막 인자 앞 모두) 아래의 파일 가운데 build 폴더 밖의 것.
+# build 폴더를 빼는 것은 .dockerignore의 **/build 줄이 있다는 전제다 — .dockerignore가 없거나 그 줄이 없으면 실패한다.
+# docs/·runs/·scripts/·load/·compose.yaml은 들지 않는다(이미지에 들어가지 않는다 — 바뀌어도 다시 짓지 않는다. compose.yaml의 build: 절을 바꾸면 FORCE=yes scripts/build.sh).
+# git을 쓰지 않는다 — git이 없는 서버 사본(scripts/servers-sync.sh)에서도 같은 값이게.
 # 값 = 파일마다 "sha256  경로" 줄(경로의 C 차례)을 모은 것의 sha256. 경로와 내용만 본다(권한·시각은 보지 않는다).
 # 단순화: Dockerfile의 COPY를 한 줄 꼴로만 읽는다 — 못 읽는 꼴(ADD, 줄 끝이 \인 COPY, JSON 꼴 ["a","b"], 원본의 와일드카드 * ? [)을
 # 만나면 실패한다. COPY 원본 아래에 심볼릭 링크가 있어도 실패한다(해시가 링크의 대상을 보지 않는다). 그런 것을 쓰게 되면 여기를 고친다.
@@ -84,13 +85,12 @@ code_hash() (
       }
     }' Dockerfile) || exit 1
   [[ -n $out ]] || { echo "Dockerfile에서 COPY의 원본을 찾지 못했다" >&2; exit 1; }
-  mapfile -t srcs <<< "$out"
+  mapfile -t srcs <<< "$out" || exit 1
+  grep -qsxF '**/build' .dockerignore || { echo ".dockerignore가 없거나 **/build 줄이 없다(코드 해시는 build 폴더를 빼고 세므로 이미지 문맥과 어긋난다)" >&2; exit 1; }
   links=$(find "${srcs[@]}" -name build -prune -o -type l -print) || { echo "COPY 원본을 읽지 못했다(find)" >&2; exit 1; }
   [[ -z $links ]] || { echo "COPY 원본 아래에 심볼릭 링크가 있다(코드 해시가 링크의 대상을 보지 않는다): ${links%%$'\n'*}" >&2; exit 1; }
   found=$(find "${srcs[@]}" -name build -prune -o -type f -print) || { echo "COPY 원본을 읽지 못했다(find)" >&2; exit 1; }
-  extra=Dockerfile
-  [[ -e .dockerignore ]] && extra+=$'\n.dockerignore'
-  files=$(LC_ALL=C sort -u <<< "$extra"$'\n'"$found") || exit 1
+  files=$(LC_ALL=C sort -u <<< $'Dockerfile\n.dockerignore\n'"$found") || exit 1
   sums=$(xargs -d '\n' sha256sum -- <<< "$files") || { echo "파일의 sha256을 세지 못했다" >&2; exit 1; }
   total=$(sha256sum <<< "$sums") || exit 1
   echo "${total%% *}"
