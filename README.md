@@ -59,14 +59,17 @@ k6 (load/chain.js) ──HTTP──▶ order :8081 ──HTTP──▶ inventory
 필요한 것: Docker(Compose v2), k6, curl. **JDK는 필요 없다** — 빌드와 실행 모두 컨테이너 안(JDK 25)에서 한다.
 
 ```bash
-scripts/up.sh                      # 이미지를 짓고 DB와 세 서비스를 띄운다(호스트 포트 8081~8083)
+scripts/build.sh                   # 이미지를 짓는다(세 서비스 + 분석기) — 코드가 바뀐 뒤에 한 번. 아래 스크립트들은 짓지 않는다
+scripts/up.sh                      # DB와 세 서비스를 띄운다(호스트 포트 8081~8083). 이미지가 지금 코드로 지어졌는지만 본다
 scripts/run.sh calibration 1       # 보정 실행 한 번 → runs/calibration-<시각>-r1/
 scripts/run.sh duplicate 1         # 일부러 같은 requestId를 두 번 보내는 실행
 scripts/test.sh                    # 테스트(컨테이너 안). 마지막 줄에 통과·실패·건너뜀 수, 돈 테스트가 0개여도 실패
 scripts/down.sh                    # 이 프로젝트의 컨테이너·네트워크·볼륨을 내린다
 ```
 
-- `run.sh`의 종료 코드: 0 통과, 1 실행 실패(서비스가 뜨지 않음, 떠 있는 서비스가 지금의 코드로 지은 이미지가 아님, 워밍업 실패, k6가 보내지 못한 반복, 가라앉기 시간 안에 처리 중인 요청이 0이 되지 않음, 입력 오류 등), 2 분석 결과가 기대(`load/expectations/<시나리오>.json`)와 다르거나 늘 0이어야 하는 지표(정답에 없는 행, PENDING 행, 금액 불일치)가 0이 아님.
+- 이미지는 `scripts/build.sh`만 짓는다. 지을 때 이미지에 **코드 해시** 표지(`communication-reliability-lab.code-hash`)를 붙이고, `up.sh`·`run.sh`(그리고 그것을 부르는 조건 스크립트와 실행기)는 짓지 않고 세 서비스와 분석기의 이미지 표지가 지금 코드의 해시와 같은지, 떠 있는 세 서비스가 그 이미지인지만 본다 — 다르거나 확인할 수 없으면(이미지·표지가 없다, 읽지 못했다) 부하 전에 실패하고 `scripts/build.sh`(떠 있는 이미지가 다르면 `scripts/up.sh`)를 돌리라고 한다. 코드 해시에 드는 파일 = 이미지에 들어가는 것: `Dockerfile`과 그것이 COPY 하는 `gradlew`·`settings.gradle.kts`·`gradle.properties`·`gradle/`·`fault-header/`·`chain-link/`·`order/`·`inventory/`·`payment/`·`analyzer/` 아래의 파일(`build/`는 뺀다 — `.dockerignore`) — 경로와 내용의 sha256(`scripts/lib.sh`의 `code_hash`, git을 쓰지 않아 서버 사본에서도 같은 값). `docs/`·`runs/`·`scripts/`·`load/`·`compose.yaml`이 바뀌어도 다시 짓지 않는다. 짓지 않으려는 까닭: 서버 측정에서 실행마다 짓다가 서비스 서버의 Docker 데몬이 죽었다(`docs/results/task-06-servers.md` 한계 절).
+- `scripts/task0*-recompute.sh`와 `scripts/task06-expect-check.sh`는 분석기를 표지 없이 다시 짓는다 — 그 뒤의 `run.sh`는 "표지가 없다"로 실패하므로 `scripts/build.sh`를 한 번 돌린다.
+- `run.sh`의 종료 코드: 0 통과, 1 실행 실패(서비스가 뜨지 않음, 이미지가 지금의 코드로 지어지지 않았거나 떠 있는 서비스가 그 이미지가 아님, 워밍업 실패, k6가 보내지 못한 반복, 가라앉기 시간 안에 처리 중인 요청이 0이 되지 않음, 입력 오류 등), 2 분석 결과가 기대(`load/expectations/<시나리오>.json`)와 다르거나 늘 0이어야 하는 지표(정답에 없는 행, PENDING 행, 금액 불일치)가 0이 아님.
 - Docker 자원은 compose 프로젝트 이름 `communication-reliability-lab`으로만 만든다.
 - DB 계정 `lab`/`lab`은 **로컬 실험용** 값이다(비밀 값이 아니다).
 
