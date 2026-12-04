@@ -56,18 +56,44 @@ fi
 DOCKER=("${ON_SERVICES[@]}" docker)
 COMPOSE_LOCAL=(docker compose -f compose.yaml -p communication-reliability-lab)
 
-# 코드 해시 — 이미지에 들어가는 파일(빌드 입력)만으로 센다: Dockerfile과, Dockerfile이 빌드 문맥에서 COPY 하는 원본(--from 없는 COPY의
-# 마지막 인자 앞 모두) 아래의 파일 가운데 .dockerignore의 **/build 에 걸리지 않는 것. docs/·runs/·scripts/·load/·compose.yaml은 들지 않는다
-# (이미지에 들어가지 않는다 — 바뀌어도 다시 짓지 않는다). git을 쓰지 않는다 — git이 없는 서버 사본(scripts/servers-sync.sh)에서도 같은 값이게.
+# 코드 해시 — 이미지에 들어가는 파일(빌드 입력)만으로 센다: Dockerfile, .dockerignore(있으면 — 문맥에서 무엇을 뺄지 정한다)와,
+# Dockerfile이 빌드 문맥에서 COPY 하는 원본(--from 없는 COPY의 마지막 인자 앞 모두) 아래의 파일 가운데 .dockerignore의 **/build 에 걸리지
+# 않는 것. docs/·runs/·scripts/·load/·compose.yaml은 들지 않는다(이미지에 들어가지 않는다 — 바뀌어도 다시 짓지 않는다. compose.yaml의
+# build: 절을 바꾸면 FORCE=yes scripts/build.sh). git을 쓰지 않는다 — git이 없는 서버 사본(scripts/servers-sync.sh)에서도 같은 값이게.
 # 값 = 파일마다 "sha256  경로" 줄(경로의 C 차례)을 모은 것의 sha256. 경로와 내용만 본다(권한·시각은 보지 않는다).
-# 단순화: Dockerfile의 COPY를 한 줄 꼴로만 읽는다(줄 잇기 \, JSON 꼴 ["a","b"], 와일드카드는 못 읽는다), 그런 COPY를 쓰게 되면 여기를 고친다.
-# 몸이 ( )라 하위 셸에서 돈다 — 부르는 셸의 set 옵션과 상관없이 단계 하나라도 실패하면 0이 아닌 종료 코드다(서버에서 bash -c로도 부른다).
+# 단순화: Dockerfile의 COPY를 한 줄 꼴로만 읽는다 — 못 읽는 꼴(ADD, 줄 끝이 \인 COPY, JSON 꼴 ["a","b"], 원본의 와일드카드 * ? [)을
+# 만나면 실패한다. COPY 원본 아래에 심볼릭 링크가 있어도 실패한다(해시가 링크의 대상을 보지 않는다). 그런 것을 쓰게 되면 여기를 고친다.
+# 단계마다 실패를 직접 잡는다 — set -e에 기대지 않는다(`hash=$(code_hash) || die` 꼴로 부르면 bash가 함수 안의 set -e를 끈다).
+# 그래서 부르는 셸의 set 옵션과 상관없이 단계 하나라도 실패하면 0이 아닌 종료 코드와 빈 출력이다(서버에서 bash -c로도 부른다).
 code_hash() (
-  set -euo pipefail
-  mapfile -t srcs < <(awk '$1 == "COPY" && !/--from=/ { for (i = 2; i < NF; i++) if ($i !~ /^--/) print $i }' Dockerfile)
-  ((${#srcs[@]} > 0)) || { echo "Dockerfile에서 COPY의 원본을 찾지 못했다" >&2; exit 1; }
-  files=$({ echo Dockerfile; find "${srcs[@]}" -name build -prune -o -type f -print; } | LC_ALL=C sort -u)
-  xargs -d '\n' sha256sum -- <<< "$files" | sha256sum | cut -d' ' -f1
+  set -uo pipefail
+  out=$(awk '
+    /^[ \t]*#/ { next }                        # 주석 줄(줄 잇기 사이에 있어도 된다)
+    cont { cont = /\\[ \t]*$/; next }          # 앞 줄의 줄 잇기에 딸린 줄 — 명령이 아니다
+    { cont = /\\[ \t]*$/; op = toupper($1) }
+    op == "ADD" { print "Dockerfile " NR "행: ADD는 읽지 못한다(COPY로 쓴다): " $0 > "/dev/stderr"; exit 1 }
+    op != "COPY" || /--from=/ { next }
+    cont { print "Dockerfile " NR "행: 줄 끝이 \\인 COPY는 읽지 못한다: " $0 > "/dev/stderr"; exit 1 }
+    {
+      n = 0
+      for (i = 2; i < NF; i++) {
+        if ($i ~ /^--/) continue
+        if (n++ == 0 && $i ~ /^\[/) { print "Dockerfile " NR "행: JSON 꼴 COPY는 읽지 못한다: " $0 > "/dev/stderr"; exit 1 }
+        if ($i ~ /[*?[]/) { print "Dockerfile " NR "행: 와일드카드가 든 COPY 원본은 읽지 못한다: " $0 > "/dev/stderr"; exit 1 }
+        print $i
+      }
+    }' Dockerfile) || exit 1
+  [[ -n $out ]] || { echo "Dockerfile에서 COPY의 원본을 찾지 못했다" >&2; exit 1; }
+  mapfile -t srcs <<< "$out"
+  links=$(find "${srcs[@]}" -name build -prune -o -type l -print) || { echo "COPY 원본을 읽지 못했다(find)" >&2; exit 1; }
+  [[ -z $links ]] || { echo "COPY 원본 아래에 심볼릭 링크가 있다(코드 해시가 링크의 대상을 보지 않는다): ${links%%$'\n'*}" >&2; exit 1; }
+  found=$(find "${srcs[@]}" -name build -prune -o -type f -print) || { echo "COPY 원본을 읽지 못했다(find)" >&2; exit 1; }
+  extra=Dockerfile
+  [[ -e .dockerignore ]] && extra+=$'\n.dockerignore'
+  files=$(LC_ALL=C sort -u <<< "$extra"$'\n'"$found") || exit 1
+  sums=$(xargs -d '\n' sha256sum -- <<< "$files") || { echo "파일의 sha256을 세지 못했다" >&2; exit 1; }
+  total=$(sha256sum <<< "$sums") || exit 1
+  echo "${total%% *}"
 )
 
 # 이미지가 지금 코드로 지어졌나 — 짓지 않고 표지만 본다(짓기는 scripts/build.sh 하나).

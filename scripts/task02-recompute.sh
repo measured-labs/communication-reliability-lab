@@ -4,7 +4,7 @@
 # 실행 폴더마다 raw.tar.gz(정답·조회·DB 상태·장애 수·설정·시각 기록·표본·기대 파일 — scripts/task02-pack.sh가 만든다)를
 # runs/.recompute/<이름>/ 에 풀고, 대조 분석과 시각 분석을 그 실행과 같은 인자로 돌린 뒤
 # report.json·report-timing.json·metrics.tsv가 커밋한 것과 바이트까지 같은지 견준다. 하나라도 다르면 종료 코드 1.
-# 분석기 이미지는 지금의 코드로 짓는다(docker compose build analyzer).
+# 분석기 이미지는 지금의 코드로 짓는다(docker compose build analyzer — 코드 해시 표지를 붙여서).
 # WRITE=yes 를 주면 견주지 않고, 다시 돈 보고로 실행 폴더의 보고(report.json·report.md·report-timing.json·metrics.tsv)를 바꾼다 —
 # 분석기의 지표를 고친 뒤 커밋한 실행들을 지금의 분석기로 다시 분석할 때(그 뒤 WRITE 없이 다시 돌려 같음을 확인한다).
 # WRITE=yes에서 분석기의 종료 코드가 하나라도 0이 아닌 실행은 보고를 쓰지 않고 실패로 센다(종료 코드 1 — R06-4, task04-recompute.sh와 같다).
@@ -13,7 +13,8 @@ cd "$(dirname "$0")/.."
 source scripts/lib.sh
 
 (($# > 0)) || die "실행 폴더를 하나 이상 준다"
-"${COMPOSE_LOCAL[@]}" --profile tools build analyzer > /dev/null
+code_hash_now=$(code_hash) || die "코드 해시를 계산하지 못했다"
+"${COMPOSE_LOCAL[@]}" --profile tools build --build-arg CODE_HASH="$code_hash_now" analyzer > /dev/null # 코드 해시 표지를 붙인다(scripts/build.sh와 같다)
 bad=0
 for run in "$@"; do
   run=${run%/}

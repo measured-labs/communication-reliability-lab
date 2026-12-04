@@ -538,6 +538,8 @@ elif [[ -f "load/expectations/${SCENARIO}.json" ]]; then
   cp "load/expectations/${SCENARIO}.json" "$OUT/expect.json"
   args+=(--expect "/runs/${NAME}/expect.json")
 fi
+# 분석 직전에 이미지를 한 번 더 확인한다(짓지 않는다) — 부하 사이에 태그가 바뀌거나 없어지면 확인하지 않은 이미지로 분석하거나 compose가 암묵적으로 짓는다.
+require_images running > /dev/null
 set +e
 "${COMPOSE_LOCAL[@]}" run --rm --no-deps --user "$(id -u):$(id -g)" analyzer "${args[@]}"
 rc=$?
