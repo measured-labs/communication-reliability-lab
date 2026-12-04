@@ -19,7 +19,8 @@
 
 ## 1. 실행하는 법
 
-- 노트북에서: 커밋한 뒤 `SERVICES_SSH=<계정>@<.164> LOAD_SSH=<계정>@<.158> scripts/servers-sync.sh` — 두 서버의 `~/communication-reliability-lab`을 그 커밋으로 맞추고 .158에 k6를 둔다.
+- 노트북에서: 커밋한 뒤 `SERVICES_SSH=<계정>@<.164> LOAD_SSH=<계정>@<.158> scripts/servers-sync.sh` — 두 서버의 `~/communication-reliability-lab`을 그 커밋으로 맞추고 .158에 k6를 둔다. 이 스크립트는 이미지를 짓지 않는다.
+- 보낸 뒤 이미지를 **한 번** 짓는다(2026-12-04부터): .158에서 `SERVICES_SSH=<계정>@<.164> scripts/build.sh` — 두 서버의 코드 해시를 견주고(다르면 짓지 않는다) 세 서비스는 .164에서, 분석기는 .158에서 짓는다. 실행기·`up.sh`·`run.sh`는 짓지 않고 표지만 본다(README "실행"). 코드를 다시 보낼 때만 다시 짓는다(네 이미지의 표지가 이미 지금 코드의 해시면 `build.sh`는 짓지 않고 끝난다. 그래도 지으려면 `FORCE=yes`) — 2026-11-26~27의 측정은 실행마다 지어 .164의 Docker 데몬이 짓기 중에 여섯 번 죽었다(`docs/results/task-06-servers.md` 한계 절).
 - 노트북의 ssh agent(서버 키를 담은)를 전달하며 .158에 들어가(`ssh -A`) 그곳에서 `SERVICES_SSH=<계정>@<.164> K6=.tools/k6-v2.4.0/k6 scripts/<실행기>` — .158에서 .164로의 ssh는 전달된 agent로 한다(키 파일을 서버에 두지 않는다). 이렇게 돌리면 노트북의 세션이 끊길 때 실행이 멈춘다(그 실행은 색인에 남지 않거나 실패로 남는다 — 조용히 이어지지 않는다).
 - **긴 실행(06-b) — 노트북이 끊겨도 돌게**: 전달된 agent는 세션과 함께 사라지므로 `nohup`·`setsid`만으로는 .158 → .164의 ssh가 다음 실행부터 실패한다(agent 없이 .158 → .164는 `Permission denied (publickey)` — 2026-11-26 확인). 그래서 agent를 전달한 세션에서 **.158 → .164의 ssh 마스터 연결을 하나 열어 두고**(`ControlPersist`), 실행기를 `setsid nohup`으로 띄워 모든 ssh가 그 연결을 다시 쓰게 한다(`SERVICES_SSH_CONTROL` — `scripts/lib.sh` 머리). 마스터는 처음 한 번만 agent로 인증하고, 그 뒤로는 agent 없이 산다 — 키도 agent도 서버에 남기지 않는다. 노트북에서:
   ```

@@ -247,7 +247,7 @@ JSON 객체. 아래 키 가운데 **적은 것만** 견준다(하나 이상 적�
 | 파일 | 내용 |
 |---|---|
 | `config.env` | 시나리오, 반복 번호, 시각, git 커밋(`git_commit`)과 작업 트리가 깨끗했는지(`git_dirty` = `no`/`yes`, 깨끗하지 않으면 `git_dirty_paths`에 바뀐 경로) — git을 읽지 못하면 둘 다 `모름`, 도착률·시간·계획한 수, k6 요청 타임아웃, 가라앉기 최대 시간(`settle_timeout_seconds`)과 실제로 걸린 시간(`settled_after_ms`), 워밍업, k6 판(`k6_version` — `k6 version`의 첫 줄 전체)과 (task 06부터) 바이너리의 sha256(`k6_sha256` — 실행 스크립트가 정한 값과 다르면 실행 실패), 호스트 CPU·메모리 |
-| `image-build.txt` | 실행 앞에 이미지를 지은 출력(바뀐 것이 없으면 캐시) |
+| `image-check.txt` | 실행 앞에 확인한 이미지 표지(짓지 않는다 — `scripts/build.sh`): `code_hash`(지금 코드의 해시 — README "실행")와 세 서비스·분석기의 이미지 id(`order_image`·`inventory_image`·`payment_image`·`analyzer_image` — 표지가 그 해시인 이미지). 2026-12-04 앞의 실행에는 이 파일 대신 `image-build.txt`(실행 앞에 이미지를 지은 출력)가 있다 |
 | `compose.resolved.yaml` | `docker compose config` — 자원 제한, JVM 옵션(`-Djdk.httpclient.disableRetryConnect=true` 등), 층 사이 타임아웃 |
 | `images.txt` | 쓴 이미지와 PostgreSQL 이미지의 다이제스트 |
 | `settings-<서비스>.json` | 떠 있는 서비스가 실제로 쓴 설정(`GET /settings`) — 설정 문자열이 아니라 떠 있는 객체에서 읽은 값: `tomcat`(프로토콜 핸들러와 실행기의 종류, 가상 스레드 실행기인지, 최대·최소 유휴 스레드, 큐(accept count), 최대 연결, 연결 타임아웃, keep-alive 타임아웃 — ms), `hikari`(`HikariDataSource`의 풀 크기, 최소 유휴, 연결 대기 ms), `requestThread`(이 요청을 처리한 스레드가 가상 스레드인지), `nextLayer`(아래 층 호출의 HttpClient와 요청에서 읽은 연결·요청 타임아웃, HTTP 판, 리다이렉트 — 맨 아래 층은 "없음"), `jdkSystemProperties`(JDK HttpClient 시스템 속성의 값 — 주지 않았으면 "설정 안 됨(JDK 기본값)"), `runtime`. 읽지 못한 값은 `"읽지 못함: <까닭>"` |
@@ -265,7 +265,7 @@ JSON 객체. 아래 키 가운데 **적은 것만** 견준다(하나 이상 적�
 
 task 02의 조건(`ORDER_TO_INVENTORY_TIMEOUT`, `INVENTORY_TO_PAYMENT_TIMEOUT`, `VIRTUAL_THREADS`)은 환경 변수로 주고, 서비스도 같은 값으로 띄워 둔다(`scripts/up.sh` — `compose.yaml`이 그 변수를 읽는다). 실행 스크립트는 설정 기록 뒤 `settings-<서비스>.json`(떠 있는 객체의 값)에서 주문·재고의 `nextLayer.requestTimeoutMs`와 세 서비스의 `tomcat.executorVirtualThreads`가 그 조건과 같은지 보고, 다르면 실패(종료 코드 1). 조건 하나를 버리는 실행과 반복으로 돌리는 것은 `scripts/task02.sh`, 모든 조건은 `scripts/task02-all.sh`, 결과 표는 `scripts/task02-table.sh`(`runs/task-02-index.tsv`와 `metrics.tsv`에서 다시 계산).
 
-실행 차례(`scripts/run.sh`): 컨테이너 넷이 떠 있고 세 서비스가 준비됐는지 확인(`/actuator/health`가 HTTP 200이고 최상위 `status`가 `UP`) → 이미지를 짓고(분석기 포함 — 지금의 코드로), 떠 있는 세 서비스가 방금 지은 이미지인지 확인(아니면 실패 — `up.sh`를 다시) → 설정 기록 → 워밍업(장애 없음, 모두 201인 회차가 나올 때까지 최대 3회차) → 세 DB의 행을 비우고 카운터를 0으로(남은 행이 있으면 실패) → 부하 → k6가 보내지 못한 반복(`dropped_iterations`)이 있으면 실패 → **가라앉기**: 세 서비스의 `GET /inflight`를 order → inventory → payment 차례로 읽어 한 바퀴에 셋이 모두 0이면 끝(위 층이 0이면 아래 층에 새 호출이 생기지 않는다). `settle_timeout_seconds`(시나리오의 가장 긴 지연보다 길게 — calibration 20s, duplicate 10s) 안에 0이 되지 않으면 **실패**(종료 코드 1, DB를 내보내지 않는다) → 컨테이너가 여전히 떠 있는지 확인 → 내보내기(task 02: 시각 기록과 표본도) → 분석(task 02: 이어서 7절의 시각 분석). 어느 단계든 실패하면 0이 아닌 코드로 멈춘다.
+실행 차례(`scripts/run.sh`): 컨테이너 넷이 떠 있고 세 서비스가 준비됐는지 확인(`/actuator/health`가 HTTP 200이고 최상위 `status`가 `UP`) → 이미지를 짓지 않고, 세 서비스와 분석기의 이미지 표지가 지금 코드의 해시이고 떠 있는 세 서비스가 그 이미지인지 확인(아니면 실패 — `scripts/build.sh` 또는 `up.sh`를 다시) → 설정 기록 → 워밍업(장애 없음, 모두 201인 회차가 나올 때까지 최대 3회차) → 세 DB의 행을 비우고 카운터를 0으로(남은 행이 있으면 실패) → 부하 → k6가 보내지 못한 반복(`dropped_iterations`)이 있으면 실패 → **가라앉기**: 세 서비스의 `GET /inflight`를 order → inventory → payment 차례로 읽어 한 바퀴에 셋이 모두 0이면 끝(위 층이 0이면 아래 층에 새 호출이 생기지 않는다). `settle_timeout_seconds`(시나리오의 가장 긴 지연보다 길게 — calibration 20s, duplicate 10s) 안에 0이 되지 않으면 **실패**(종료 코드 1, DB를 내보내지 않는다) → 컨테이너가 여전히 떠 있는지 확인 → 내보내기(task 02: 시각 기록과 표본도) → 이미지를 한 번 더 확인(부하 사이에 분석기의 태그가 바뀌거나 없어졌으면 실패 — 짓지 않는다) → 분석(task 02: 이어서 7절의 시각 분석). 어느 단계든 실패하면 0이 아닌 코드로 멈춘다.
 
 ## 7. 시각 지표 (task 02) — `analyzer timing`
 

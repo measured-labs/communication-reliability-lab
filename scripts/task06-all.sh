@@ -49,6 +49,8 @@ CONSECUTIVE_FAIL_MAX=${CONSECUTIVE_FAIL_MAX:-5}
 [[ $SMOKE == yes || $SMOKE == no ]] || die "SMOKE '$SMOKE' 는 yes|no"
 [[ $CHECK == yes || $CHECK == no ]] || die "CHECK '$CHECK' 는 yes|no"
 [[ $DRY_RUN == yes || $CHECK == yes || -n $SERVICES_SSH ]] || die "SERVICES_SSH(서비스 서버)를 준다 — 노트북의 보정은 scripts/task04b-all.sh base 등으로 돌린다"
+# 시작할 때 이미지가 지금 코드로 지어졌는지만 본다(짓지 않는다 — 보낸 뒤 scripts/build.sh를 한 번 돌려 둔다). 아니면 아무 블록도 돌지 않고 실패.
+[[ $DRY_RUN == yes || $CHECK == yes ]] || require_images > /dev/null
 INDEX_OVERRIDE=${INDEX:-}
 UPTIME_LOG=runs/task-06-uptime.txt
 X=load/expectations

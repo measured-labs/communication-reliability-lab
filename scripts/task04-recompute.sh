@@ -21,7 +21,8 @@ source scripts/lib.sh
 (($# > 0)) || die "실행 폴더를 하나 이상 준다"
 WRITE=${WRITE:-no}
 [[ $WRITE == yes || $WRITE == no ]] || die "WRITE '$WRITE' 는 yes|no"
-"${COMPOSE_LOCAL[@]}" --profile tools build analyzer > /dev/null
+code_hash_now=$(code_hash) || die "코드 해시를 계산하지 못했다"
+"${COMPOSE_LOCAL[@]}" --profile tools build --build-arg CODE_HASH="$code_hash_now" analyzer > /dev/null # 코드 해시 표지를 붙인다(scripts/build.sh와 같다)
 bad=0
 analyze() { set +e; "${COMPOSE_LOCAL[@]}" run --rm --no-deps --user "$(id -u):$(id -g)" analyzer "$@" > /dev/null 2>&1; local rc=$?; set -e; echo "$rc"; }
 # 분석 하나를 돌려 codes에 "<이름> <종료 코드>"를 붙이고, 0이 아니면 analyzeFailed=yes

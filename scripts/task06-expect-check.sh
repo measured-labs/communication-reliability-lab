@@ -55,7 +55,8 @@ for k in $(printf '%s\n' "${sel[@]}" | cut -f1 | sort -u); do
   compgen -G "$X/$k.json" > /dev/null || compgen -G "$X/$k.*.json" > /dev/null || die "키 $k 의 기대 파일이 하나도 없다($X/$k[.<분석>].json)"
 done
 log "고른 실행 ${#sel[@]}개 — 분석기 이미지 짓기"
-"${COMPOSE_LOCAL[@]}" --profile tools build analyzer > /dev/null
+code_hash_now=$(code_hash) || die "코드 해시를 계산하지 못했다"
+"${COMPOSE_LOCAL[@]}" --profile tools build --build-arg CODE_HASH="$code_hash_now" analyzer > /dev/null # 코드 해시 표지를 붙인다(scripts/build.sh와 같다)
 
 bad=0
 for row in "${sel[@]}"; do

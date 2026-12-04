@@ -59,14 +59,18 @@ k6 (load/chain.js) ──HTTP──▶ order :8081 ──HTTP──▶ inventory
 필요한 것: Docker(Compose v2), k6, curl. **JDK는 필요 없다** — 빌드와 실행 모두 컨테이너 안(JDK 25)에서 한다.
 
 ```bash
-scripts/up.sh                      # 이미지를 짓고 DB와 세 서비스를 띄운다(호스트 포트 8081~8083)
+scripts/build.sh                   # 이미지를 짓는다(세 서비스 + 분석기) — 코드가 바뀐 뒤에 한 번. 표지가 이미 지금 코드의 해시면 짓지 않는다. 아래 스크립트들은 짓지 않는다
+FORCE=yes scripts/build.sh         # 표지와 상관없이 다시 짓는다(코드 해시에 들지 않는 compose.yaml의 build: 절 등을 바꿨을 때)
+scripts/up.sh                      # DB와 세 서비스를 띄운다(호스트 포트 8081~8083). 이미지가 지금 코드로 지어졌는지만 본다
 scripts/run.sh calibration 1       # 보정 실행 한 번 → runs/calibration-<시각>-r1/
 scripts/run.sh duplicate 1         # 일부러 같은 requestId를 두 번 보내는 실행
 scripts/test.sh                    # 테스트(컨테이너 안). 마지막 줄에 통과·실패·건너뜀 수, 돈 테스트가 0개여도 실패
 scripts/down.sh                    # 이 프로젝트의 컨테이너·네트워크·볼륨을 내린다
 ```
 
-- `run.sh`의 종료 코드: 0 통과, 1 실행 실패(서비스가 뜨지 않음, 떠 있는 서비스가 지금의 코드로 지은 이미지가 아님, 워밍업 실패, k6가 보내지 못한 반복, 가라앉기 시간 안에 처리 중인 요청이 0이 되지 않음, 입력 오류 등), 2 분석 결과가 기대(`load/expectations/<시나리오>.json`)와 다르거나 늘 0이어야 하는 지표(정답에 없는 행, PENDING 행, 금액 불일치)가 0이 아님.
+- 세 서비스의 이미지는 `scripts/build.sh`만 짓는다(분석기는 아래의 다시 계산하는 스크립트들도 같은 표지를 붙여 짓는다). 지을 때 이미지에 **코드 해시** 표지(`communication-reliability-lab.code-hash`)를 붙이고, `up.sh`·`run.sh`(그리고 그것을 부르는 조건 스크립트와 실행기)는 짓지 않고 세 서비스와 분석기의 이미지 표지가 지금 코드의 해시와 같은지, 떠 있는 세 서비스가 그 이미지인지만 본다(`run.sh`는 부하 앞과 분석 직전에 두 번) — 다르거나 확인할 수 없으면(이미지·표지가 없다, 읽지 못했다) 실패하고(부하 앞의 확인은 부하 전에, 분석 직전의 확인은 부하 뒤·분석 전에) `scripts/build.sh`(떠 있는 이미지가 다르면 `scripts/up.sh`)를 돌리라고 한다. 코드 해시에 드는 파일 = 이미지에 들어가는 것: `Dockerfile`, `.dockerignore`(문맥에서 무엇을 뺄지 정한다)와 `Dockerfile`이 COPY 하는 `gradlew`·`settings.gradle.kts`·`gradle.properties`·`gradle/`·`fault-header/`·`chain-link/`·`order/`·`inventory/`·`payment/`·`analyzer/` 아래의 파일(`build/`는 뺀다 — `.dockerignore`의 `**/build` 줄을 따르며, `.dockerignore`가 없거나 그 줄이 없으면 실패한다) — 경로와 내용의 sha256(`scripts/lib.sh`의 `code_hash`, git을 쓰지 않아 서버 사본에서도 같은 값). Dockerfile을 그 계산이 읽지 못하는 꼴(`ADD`, 줄 끝이 `\`인 `COPY`, JSON 꼴, 원본의 와일드카드)로 쓰거나 COPY 원본 아래에 심볼릭 링크가 있으면 해시를 세지 않고 실패한다. `docs/`·`runs/`·`scripts/`·`load/`·`compose.yaml`이 바뀌어도 다시 짓지 않는다 — `compose.yaml`의 `build:` 절(대상·문맥)을 바꿨으면 해시가 그대로이므로 `FORCE=yes scripts/build.sh`로 다시 짓는다. 짓지 않으려는 까닭: 서버 측정에서 실행마다 짓다가 서비스 서버의 Docker 데몬이 죽었다(`docs/results/task-06-servers.md` 한계 절).
+- `scripts/task0*-recompute.sh`와 `scripts/task06-expect-check.sh`는 분석기를 지금 코드로 다시 짓는다 — `scripts/build.sh`와 같은 코드 해시 표지를 붙이므로 그 뒤의 `run.sh`도 표지 확인을 그대로 지난다(세 서비스는 다시 짓지 않는다 — 코드가 바뀌었으면 `scripts/build.sh`).
+- `run.sh`의 종료 코드: 0 통과, 1 실행 실패(서비스가 뜨지 않음, 이미지가 지금의 코드로 지어지지 않았거나 떠 있는 서비스가 그 이미지가 아님, 워밍업 실패, k6가 보내지 못한 반복, 가라앉기 시간 안에 처리 중인 요청이 0이 되지 않음, 입력 오류 등), 2 분석 결과가 기대(`load/expectations/<시나리오>.json`)와 다르거나 늘 0이어야 하는 지표(정답에 없는 행, PENDING 행, 금액 불일치)가 0이 아님.
 - Docker 자원은 compose 프로젝트 이름 `communication-reliability-lab`으로만 만든다.
 - DB 계정 `lab`/`lab`은 **로컬 실험용** 값이다(비밀 값이 아니다).
 
@@ -81,7 +85,7 @@ scripts/task02-recompute.sh runs/false-timeout-…-r1                       # �
 
 - 조건(타임아웃 둘, 스레드 방식)은 환경 변수 `ORDER_TO_INVENTORY_TIMEOUT`·`INVENTORY_TO_PAYMENT_TIMEOUT`·`VIRTUAL_THREADS`로 준다(`compose.yaml`이 읽는다 — 주지 않으면 task 01의 값). `run.sh`가 떠 있는 서비스의 `/settings`(실제 값)와 견주고 다르면 실패한다.
 - 서비스는 업무 요청마다 시작·끝 시각과 아래 층 호출을 메모리에 남기고(`GET /timings`), 100ms마다 처리 중 요청·바쁜 스레드·큐를 뜬다(`GET /samples`). 형식과 지표의 식: `docs/measurement.md` 7절.
-- 실행 하나의 기록은 수 MB라 다 커밋하지 않는다. 커밋하는 것: 실행 폴더의 `config.env`, `compose.resolved.yaml`, `images.txt`, `k6-summary.json`, 보고(`report.*`, `report-timing.json`, `metrics.tsv`)와, 결과를 다시 계산하는 입력을 묶은 `raw.tar.gz`(`scripts/task02-pack.sh` — 정답·조회·DB 상태·장애 수·설정·시각 기록·표본·기대 파일), 그리고 `runs/task-02-index.tsv`(조건마다의 실행과 종료 코드). 커밋하지 않는 것: k6 원본 로그(정답·조회 줄은 `raw.tar.gz`에 있다), 워밍업 로그, 이미지 짓기 출력.
+- 실행 하나의 기록은 수 MB라 다 커밋하지 않는다. 커밋하는 것: 실행 폴더의 `config.env`, `image-check.txt`(실행 앞에 확인한 이미지 표지 — 2026-12-04부터), `compose.resolved.yaml`, `images.txt`, `k6-summary.json`, 보고(`report.*`, `report-timing.json`, `metrics.tsv`)와, 결과를 다시 계산하는 입력을 묶은 `raw.tar.gz`(`scripts/task02-pack.sh` — 정답·조회·DB 상태·장애 수·설정·시각 기록·표본·기대 파일), 그리고 `runs/task-02-index.tsv`(조건마다의 실행과 종료 코드). 커밋하지 않는 것: k6 원본 로그(정답·조회 줄은 `raw.tar.gz`에 있다), 워밍업 로그, 옛 실행(2026-12-04 앞)의 이미지 짓기 출력(`image-build.txt`).
 
 ## task 03 — 재시도
 
