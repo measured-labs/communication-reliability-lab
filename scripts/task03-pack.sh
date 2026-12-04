@@ -3,7 +3,7 @@
 #   scripts/task03-pack.sh <실행 폴더>...
 # 묶는 것: answers.jsonl, db/*.csv, fault-counts.json, attempt-faults.json(재시도 분석을 한 실행), settings-*.json,
 #   timing/timings-*.json, timing/attempts-*.json(있으면), timing/samples-*.json, expect*.json(있으면), lookups.jsonl(있으면).
-# 묶지 않는 것: k6-log.txt, warmup*-k6-*.txt, image-build.txt. 꼭 있어야 할 것이 없으면 실패.
+# 묶지 않는 것: k6-log.txt, warmup*-k6-*.txt, image-build.txt(옛 실행. 지금의 image-check.txt는 묶지 않고 config.env처럼 그대로 커밋한다). 꼭 있어야 할 것이 없으면 실패.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/lib.sh

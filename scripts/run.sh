@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 실행 한 번: 확인 → 이미지 확인 → 워밍업 → 상태 초기화 → 부하 → 가라앉기 → DB 상태 내보내기 → 분석.
+# 실행 한 번: 확인 → 이미지 확인(짓지 않는다 — scripts/build.sh) → 워밍업 → 상태 초기화 → 부하 → 가라앉기 → DB 상태 내보내기 → 분석.
 #   scripts/run.sh <시나리오> <반복 번호>
 #   시나리오: calibration | duplicate (task 01) · false-timeout | slow-layer | split-timeout | cal-false-timeout | cal-sampler (task 02)
 #             · retry-mix | retry-outage-burst | retry-budget | cal-retry-first | cal-retry-second | cal-retry-outage | cal-retry-burst (task 03)
@@ -179,15 +179,11 @@ if [[ -n $SERVICES_SSH ]]; then
   on_services sha256sum --quiet -c .deployed-sha256 > /dev/null 2>&1 || die "서비스 서버의 사본이 보낸 커밋과 다르다"
 fi
 
-# 1-1. 이미지가 지금의 코드로 지어졌나: 짓고(바뀐 것이 없으면 층 캐시로 금방 끝난다),
-#      떠 있는 세 서비스가 방금 지은 이미지로 떠 있는지 본다. 분석기는 이 실행의 끝에 방금 지은 이미지로 돈다.
-log "이미지 짓기(분석기 포함) — 바뀐 것이 없으면 캐시"
-build_images > "$OUT/image-build.txt" 2>&1 || die "이미지 짓기가 실패했다 — $OUT/image-build.txt"
-for svc in order inventory payment; do
-  running_image=$("${DOCKER[@]}" inspect --format '{{.Image}}' "$("${COMPOSE[@]}" ps -q "$svc")")
-  built_image=$("${DOCKER[@]}" image inspect --format '{{.Id}}' "communication-reliability-lab-${svc}")
-  [[ $running_image == "$built_image" ]] || die "$svc 가 지금의 코드로 지은 이미지로 떠 있지 않다 — scripts/up.sh 를 다시 돌린다"
-done
+# 1-1. 이미지가 지금의 코드로 지어졌나 — 짓지 않는다(짓기는 scripts/build.sh 하나). 세 서비스와 분석기의 이미지의 코드 해시 표지가
+#      지금 코드의 해시와 같고, 떠 있는 세 서비스가 그 이미지로 떠 있는지 본다(scripts/lib.sh의 require_images — 어긋나거나 읽지 못하면 실패).
+#      분석기는 이 실행의 끝에 그 이미지로 돈다. 확인한 표지(코드 해시와 이미지 id)를 image-check.txt에 남긴다.
+log "이미지 확인(짓지 않는다)"
+require_images running > "$OUT/image-check.txt"
 
 # 1-2. (task 06) 두 서버가 조용해질 때까지 기다린다(못 미치면 실패). 시계는 부하 구간에 붙여 잰다(5절 바로 앞과 바로 뒤 — R06-5).
 if [[ -n $SERVICES_SSH ]]; then

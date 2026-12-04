@@ -41,8 +41,9 @@ if [[ -n $SERVICES_SSH ]]; then
     local v val env=()
     for v in "${COMPOSE_VARS[@]}"; do val=$(printenv "$v") && env+=("$v=$val"); done
     # BUILDX_NO_DEFAULT_ATTESTATIONS: 서비스 서버의 Docker는 containerd 이미지 저장소라 이미지 id가 manifest list의 다이제스트이고,
-    # BuildKit이 기본으로 붙이는 출처 증명이 짓기마다 그 다이제스트를 바꾼다 — 캐시만으로 다시 지어도 run.sh의
-    # "떠 있는 이미지 = 방금 지은 이미지" 대조가 늘 실패한다(2026-11-26 확인). 증명을 붙이지 않으면 같은 입력에서 같은 id다.
+    # BuildKit이 기본으로 붙이는 출처 증명이 짓기마다 그 다이제스트를 바꾼다 — 캐시만으로 다시 지어도 id가 바뀌어
+    # "떠 있는 이미지 = 표지를 확인한 이미지" 대조(require_images)가 up.sh를 다시 돌릴 때까지 실패한다(2026-11-26 확인).
+    # 증명을 붙이지 않으면 같은 입력에서 같은 id다.
     on_services env BUILDX_NO_DEFAULT_ATTESTATIONS=1 "${env[@]}" docker compose -f compose.yaml -p communication-reliability-lab "$@"
   }
   COMPOSE=(services_compose)
@@ -55,13 +56,44 @@ fi
 DOCKER=("${ON_SERVICES[@]}" docker)
 COMPOSE_LOCAL=(docker compose -f compose.yaml -p communication-reliability-lab)
 
-# 이미지 짓기: 세 서비스는 서비스가 도는 곳에서, 분석기는 이 컴퓨터에서. 같은 곳이면 한 번에(task 01~05 그대로).
-build_images() {
-  if [[ -z $SERVICES_SSH ]]; then
-    "${COMPOSE[@]}" --profile tools build
-  else
-    "${COMPOSE[@]}" build order inventory payment && "${COMPOSE_LOCAL[@]}" --profile tools build analyzer
-  fi
+# 코드 해시 — 이미지에 들어가는 파일(빌드 입력)만으로 센다: Dockerfile과, Dockerfile이 빌드 문맥에서 COPY 하는 원본(--from 없는 COPY의
+# 마지막 인자 앞 모두) 아래의 파일 가운데 .dockerignore의 **/build 에 걸리지 않는 것. docs/·runs/·scripts/·load/·compose.yaml은 들지 않는다
+# (이미지에 들어가지 않는다 — 바뀌어도 다시 짓지 않는다). git을 쓰지 않는다 — git이 없는 서버 사본(scripts/servers-sync.sh)에서도 같은 값이게.
+# 값 = 파일마다 "sha256  경로" 줄(경로의 C 차례)을 모은 것의 sha256. 경로와 내용만 본다(권한·시각은 보지 않는다).
+# 단순화: Dockerfile의 COPY를 한 줄 꼴로만 읽는다(줄 잇기 \, JSON 꼴 ["a","b"], 와일드카드는 못 읽는다), 그런 COPY를 쓰게 되면 여기를 고친다.
+# 몸이 ( )라 하위 셸에서 돈다 — 부르는 셸의 set 옵션과 상관없이 단계 하나라도 실패하면 0이 아닌 종료 코드다(서버에서 bash -c로도 부른다).
+code_hash() (
+  set -euo pipefail
+  mapfile -t srcs < <(awk '$1 == "COPY" && !/--from=/ { for (i = 2; i < NF; i++) if ($i !~ /^--/) print $i }' Dockerfile)
+  ((${#srcs[@]} > 0)) || { echo "Dockerfile에서 COPY의 원본을 찾지 못했다" >&2; exit 1; }
+  files=$({ echo Dockerfile; find "${srcs[@]}" -name build -prune -o -type f -print; } | LC_ALL=C sort -u)
+  xargs -d '\n' sha256sum -- <<< "$files" | sha256sum | cut -d' ' -f1
+)
+
+# 이미지가 지금 코드로 지어졌나 — 짓지 않고 표지만 본다(짓기는 scripts/build.sh 하나).
+# 세 서비스(서비스가 도는 곳의 Docker)와 분석기(이 컴퓨터의 Docker)의 이미지마다 표지 IMAGE_LABEL = 지금 코드의 code_hash.
+# $1 = running 이면 떠 있는 세 서비스의 컨테이너가 그 이미지(같은 id)로 떠 있는지도 본다.
+# 확인한 것을 표준 출력에 낸다(code_hash=, <이미지>_image=<id>). 어긋나거나 확인할 수 없으면(이미지 없음, 읽기 실패, 표지 없음) 실패.
+IMAGE_LABEL=communication-reliability-lab.code-hash
+require_images() {
+  local hash svc out id label cid running d
+  hash=$(code_hash) || die "코드 해시를 계산하지 못했다"
+  echo "code_hash=$hash"
+  for svc in order inventory payment analyzer; do
+    d=("${DOCKER[@]}"); [[ $svc != analyzer ]] || d=(docker)
+    out=$("${d[@]}" image inspect --format "{{.Id}} {{index .Config.Labels \"$IMAGE_LABEL\"}}" "communication-reliability-lab-$svc" 2>&1) \
+      || die "$svc 이미지를 읽지 못했다(${out##*$'\n'}) — scripts/build.sh 로 짓는다"
+    read -r id label <<< "$out"
+    [[ $id == sha256:* ]] || die "$svc 이미지의 id를 읽지 못했다($out) — scripts/build.sh 로 짓는다"
+    [[ -n $label && $label != '<no value>' ]] || die "$svc 이미지에 코드 해시 표지($IMAGE_LABEL)가 없다 — scripts/build.sh 로 다시 짓는다"
+    [[ $label == "$hash" ]] || die "$svc 이미지가 지금 코드로 지어지지 않았다(표지 $label, 지금 코드 $hash) — scripts/build.sh 로 다시 짓는다"
+    if [[ ${1:-} == running && $svc != analyzer ]]; then
+      cid=$("${COMPOSE[@]}" ps -q "$svc") && [[ -n $cid ]] || die "$svc 컨테이너를 찾지 못했다(docker compose ps)"
+      running=$("${DOCKER[@]}" inspect --format '{{.Image}}' "$cid") || die "$svc 컨테이너의 이미지를 읽지 못했다"
+      [[ $running == "$id" ]] || die "$svc 가 표지를 확인한 이미지($id)로 떠 있지 않다(떠 있는 것 $running) — scripts/up.sh 를 다시 돌린다"
+    fi
+    echo "${svc}_image=$id"
+  done
 }
 
 # 이 프로젝트의 DB에만 SQL을 보낸다. ON_ERROR_STOP으로 SQL 오류를 종료 코드로 드러낸다.

@@ -5,7 +5,7 @@
 #   retry-budget-start.json, expect.idem.json(있으면 — task 04가 아닌 시나리오(꺼진 상태 확인)에는 없다),
 #   db/row-ids-*.csv·db/idempotency-row-ids-*.csv(있으면 — row_id를 내보낸 뒤의 실행만. config.env의 row_ids_exported=yes),
 #   (task 04-b) overload-counts.json, expect.overload.json(있으면), (task 05) transport-counts.json, expect.transport.json(있으면).
-# 묶지 않는 것: k6-log.txt, resend-k6-log.txt, warmup*-k6-*.txt, image-build.txt. 꼭 있어야 할 것이 없으면 실패.
+# 묶지 않는 것: k6-log.txt, resend-k6-log.txt, warmup*-k6-*.txt, image-build.txt(옛 실행. 지금의 image-check.txt는 묶지 않고 config.env처럼 그대로 커밋한다). 꼭 있어야 할 것이 없으면 실패.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/lib.sh

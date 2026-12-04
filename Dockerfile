@@ -22,7 +22,11 @@ COPY payment payment
 COPY analyzer analyzer
 RUN ./gradlew --no-daemon -q :order:bootJar :inventory:bootJar :payment:bootJar :analyzer:installDist
 
+# 코드 해시 표지: scripts/build.sh가 --build-arg CODE_HASH=<scripts/lib.sh의 code_hash>로 준다. 실행·띄우기 스크립트는 짓지 않고
+# 이 표지가 지금 코드의 해시와 같은지만 본다(scripts/lib.sh의 require_images). 주지 않고 지으면 빈 표지 — 확인에서 실패한다.
 FROM eclipse-temurin:25.0.5.1_2-jre-noble AS service
+ARG CODE_HASH
+LABEL communication-reliability-lab.code-hash=$CODE_HASH
 WORKDIR /app
 ENTRYPOINT ["java", "-jar", "app.jar"]
 
@@ -36,6 +40,8 @@ FROM service AS payment
 COPY --from=build /src/payment/build/libs/app.jar app.jar
 
 FROM eclipse-temurin:25.0.5.1_2-jre-noble AS analyzer
+ARG CODE_HASH
+LABEL communication-reliability-lab.code-hash=$CODE_HASH
 COPY --from=build /src/analyzer/build/install/analyzer /opt/analyzer
 ENTRYPOINT ["/opt/analyzer/bin/analyzer"]
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# 이미지를 짓고 DB와 세 서비스를 띄운다. 호스트 포트 8081~8083을 쓴다.
-# (task 06) SERVICES_SSH를 주면 서비스 서버에서 짓고 띄운다(포트 확인도 그 서버에서) — scripts/lib.sh 머리.
+# DB와 세 서비스를 띄운다. 호스트 포트 8081~8083을 쓴다. 이미지는 짓지 않는다 — scripts/build.sh로 지어 둔 이미지의
+# 코드 해시 표지가 지금 코드의 해시와 같은지 보고(아니면 띄우지 않고 실패), 띄운 뒤 세 서비스가 그 이미지로 떠 있는지 본다.
+# (task 06) SERVICES_SSH를 주면 서비스 서버에서 띄운다(포트 확인도 그 서버에서) — scripts/lib.sh 머리.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/lib.sh
@@ -15,10 +16,11 @@ if [[ -z $ours ]]; then
   done
 fi
 
-log "이미지 짓기"
-build_images
+log "이미지 확인(짓지 않는다)"
+require_images > /dev/null
 log "띄우기"
-"${COMPOSE[@]}" up -d postgres order inventory payment
+"${COMPOSE[@]}" up -d --no-build postgres order inventory payment
 wait_ready
 require_running
+require_images running > /dev/null
 log "준비됨: order :8081 → inventory :8082 → payment :8083"
